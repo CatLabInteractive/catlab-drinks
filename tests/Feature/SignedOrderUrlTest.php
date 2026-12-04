@@ -297,4 +297,37 @@ class SignedOrderUrlTest extends TestCase
 
         $response->assertStatus(403);
     }
+
+    /**
+     * The decoded card token is the one that finds the card.
+     * Without a card, an event that needs a paid order answers 423.
+     */
+    public function testPublicApiFindsCardThroughPercentEncodedToken(): void
+    {
+        $event = $this->createEventWithSecret();
+        $event->is_selling = true;
+        $event->allow_unpaid_online_orders = false;
+        $event->save();
+
+        $cardToken = 'Tafel é A%41B';
+        $card = \App\Models\Card::getFromUid($event->organisation, 'aabbccdd');
+        \App\Models\Card::where('id', $card->id)->update(['order_token' => $cardToken]);
+
+        $signature = OrderTokenSignatureService::sign($event->order_token_secret, ['card' => $cardToken]);
+
+        $response = $this->withHeaders([
+            'X-Event-Token' => $event->order_token,
+            'X-Card-Token' => rawurlencode($cardToken),
+            'X-Signed-Params-Encoding' => 'uri',
+            'X-Signature' => $signature,
+        ])->getJson('/api/v1/public/menu.json');
+
+        $response->assertStatus(200);
+
+        // The same request without a card is refused, so the 200 proves that the card was found.
+        $this->flushHeaders();
+        $this->withHeaders(['X-Event-Token' => $event->order_token])
+            ->getJson('/api/v1/public/menu.json')
+            ->assertStatus(423);
+    }
 }
