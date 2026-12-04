@@ -144,6 +144,16 @@ https://drinks.catlab.eu/order/{public_token}?card=player1&name=Alice&signature=
 | `X-Card-Token` | Card alias for payment (corresponds to `card` query param) |
 | `X-Order-Name` | Requester name (corresponds to `name` query param) |
 | `X-Signature` | HMAC-SHA256 signature of the signed parameters |
+| `X-Signed-Params-Encoding` | `uri` when `X-Card-Token` and `X-Order-Name` are percent-encoded |
+
+### Header Encoding
+An HTTP header can only carry Latin-1 characters. The client app therefore percent-encodes
+`X-Card-Token` and `X-Order-Name` (`encodeURIComponent`) and sends `X-Signed-Params-Encoding: uri`.
+`PublicEventApiAuthentication::getSignedHeader()` decodes the value before the signature check.
+Without that header, the server reads the raw value. If the raw value is not valid UTF-8, the
+server converts it from Latin-1, because that is how a browser writes a character such as "é".
+Always read these two headers through `getSignedHeader()`. The signature itself is always
+calculated over the UTF-8 value.
 
 ## Database Changes
 

@@ -37,6 +37,8 @@ class PublicEventApiAuthentication
     const HEADER_CARD_TOKEN = 'X-Card-Token';
     const HEADER_ORDER_NAME = 'X-Order-Name';
     const HEADER_SIGNATURE = 'X-Signature';
+    const HEADER_ENCODING = 'X-Signed-Params-Encoding';
+    const ENCODING_URI = 'uri';
 
     /**
      * Handle an incoming request.
@@ -75,8 +77,8 @@ class PublicEventApiAuthentication
         $secret = $event->getOrderTokenSecret();
         if ($secret) {
             $params = [];
-            $cardToken = $request->header(self::HEADER_CARD_TOKEN);
-            $orderName = $request->header(self::HEADER_ORDER_NAME);
+            $cardToken = self::getSignedHeader($request, self::HEADER_CARD_TOKEN);
+            $orderName = self::getSignedHeader($request, self::HEADER_ORDER_NAME);
 
             if ($cardToken) {
                 $params['card'] = $cardToken;
@@ -96,5 +98,34 @@ class PublicEventApiAuthentication
         $request->merge([ 'event' => $event ]);
 
         return true;
+    }
+
+    /**
+     * Read a signed header (card token or order name) as the UTF-8 text that was signed.
+     *
+     * A header can only carry Latin-1 bytes. The client therefore percent-encodes the value
+     * and says so with the X-Signed-Params-Encoding header. A client from before that change
+     * sends the raw value, which a browser writes as Latin-1 bytes.
+     *
+     * @param Request $request
+     * @param string $header
+     * @return string|null
+     */
+    public static function getSignedHeader(Request $request, string $header): ?string
+    {
+        $value = $request->header($header);
+        if (!is_string($value) || $value === '') {
+            return null;
+        }
+
+        if ($request->header(self::HEADER_ENCODING) === self::ENCODING_URI) {
+            return rawurldecode($value);
+        }
+
+        if (!mb_check_encoding($value, 'UTF-8')) {
+            return mb_convert_encoding($value, 'UTF-8', 'ISO-8859-1');
+        }
+
+        return $value;
     }
 }
