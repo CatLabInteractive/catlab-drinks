@@ -24,6 +24,7 @@ namespace App\Http\ManagementApi\V1\Controllers;
 
 use App\Exceptions\InsufficientFundsException;
 use App\Factories\OrderEntityFactory;
+use App\Http\Middleware\PublicEventApiAuthentication;
 use App\Http\ManagementApi\V1\ResourceDefinitions\MenuItemResourceDefinition;
 use App\Http\Shared\V1\ResourceDefinitions\OrderResourceDefinition;
 use App\Models\Card;
@@ -259,7 +260,10 @@ class PublicController extends ResourceController
      * @return Card|null
      */
     protected function getCard(Event $event) {
-        $cardToken = \Request::header('X-Card-Token');
+        $cardToken = PublicEventApiAuthentication::getSignedHeader(
+            request(),
+            PublicEventApiAuthentication::HEADER_CARD_TOKEN
+        );
         if (!$cardToken) {
             return null;
         }

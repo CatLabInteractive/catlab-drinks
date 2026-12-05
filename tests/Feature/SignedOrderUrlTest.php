@@ -232,4 +232,102 @@ class SignedOrderUrlTest extends TestCase
         // Should pass authentication (legacy events don't require signatures)
         $this->assertNotEquals(403, $response->status());
     }
+
+    /**
+     * A browser sends a header value as Latin-1 bytes. The signature is over the UTF-8 name.
+     */
+    public function testPublicApiAcceptsSignedNameSentAsLatin1Header(): void
+    {
+        $event = $this->createEventWithSecret();
+        $event->is_selling = true;
+        $event->allow_unpaid_online_orders = true;
+        $event->save();
+
+        $name = 'Les Quizérables';
+        $signature = OrderTokenSignatureService::sign($event->order_token_secret, ['name' => $name]);
+
+        $response = $this->withHeaders([
+            'X-Event-Token' => $event->order_token,
+            'X-Order-Name' => mb_convert_encoding($name, 'ISO-8859-1', 'UTF-8'),
+            'X-Signature' => $signature,
+        ])->getJson('/api/v1/public/menu.json');
+
+        $this->assertNotEquals(403, $response->status());
+    }
+
+    /**
+     * The client percent-encodes the signed headers, so that any character can pass.
+     */
+    public function testPublicApiAcceptsPercentEncodedSignedHeaders(): void
+    {
+        $event = $this->createEventWithSecret();
+        $event->is_selling = true;
+        $event->allow_unpaid_online_orders = true;
+        $event->save();
+
+        $params = ['card' => 'tafel 5%', 'name' => 'Les Quizérables 🍺'];
+        $signature = OrderTokenSignatureService::sign($event->order_token_secret, $params);
+
+        $response = $this->withHeaders([
+            'X-Event-Token' => $event->order_token,
+            'X-Card-Token' => rawurlencode($params['card']),
+            'X-Order-Name' => rawurlencode($params['name']),
+            'X-Signed-Params-Encoding' => 'uri',
+            'X-Signature' => $signature,
+        ])->getJson('/api/v1/public/menu.json');
+
+        $this->assertNotEquals(403, $response->status());
+    }
+
+    /**
+     * A percent-encoded name with a wrong signature stays rejected.
+     */
+    public function testPublicApiRejectsPercentEncodedNameWithWrongSignature(): void
+    {
+        $event = $this->createEventWithSecret();
+
+        $signature = OrderTokenSignatureService::sign($event->order_token_secret, ['name' => 'Another team']);
+
+        $response = $this->withHeaders([
+            'X-Event-Token' => $event->order_token,
+            'X-Order-Name' => rawurlencode('Les Quizérables'),
+            'X-Signed-Params-Encoding' => 'uri',
+            'X-Signature' => $signature,
+        ])->getJson('/api/v1/public/menu.json');
+
+        $response->assertStatus(403);
+    }
+
+    /**
+     * The decoded card token is the one that finds the card.
+     * Without a card, an event that needs a paid order answers 423.
+     */
+    public function testPublicApiFindsCardThroughPercentEncodedToken(): void
+    {
+        $event = $this->createEventWithSecret();
+        $event->is_selling = true;
+        $event->allow_unpaid_online_orders = false;
+        $event->save();
+
+        $cardToken = 'Tafel é A%41B';
+        $card = \App\Models\Card::getFromUid($event->organisation, 'aabbccdd');
+        \App\Models\Card::where('id', $card->id)->update(['order_token' => $cardToken]);
+
+        $signature = OrderTokenSignatureService::sign($event->order_token_secret, ['card' => $cardToken]);
+
+        $response = $this->withHeaders([
+            'X-Event-Token' => $event->order_token,
+            'X-Card-Token' => rawurlencode($cardToken),
+            'X-Signed-Params-Encoding' => 'uri',
+            'X-Signature' => $signature,
+        ])->getJson('/api/v1/public/menu.json');
+
+        $response->assertStatus(200);
+
+        // The same request without a card is refused, so the 200 proves that the card was found.
+        $this->flushHeaders();
+        $this->withHeaders(['X-Event-Token' => $event->order_token])
+            ->getJson('/api/v1/public/menu.json')
+            ->assertStatus(423);
+    }
 }

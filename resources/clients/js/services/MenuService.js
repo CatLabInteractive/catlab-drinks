@@ -20,6 +20,7 @@
  */
 
 import {AbstractService} from './AbstractService';
+import {signedHeaders} from './signedHeaders';
 
 export class MenuService extends AbstractService {
 
@@ -35,16 +36,11 @@ export class MenuService extends AbstractService {
      * @returns {Promise<void>}
      */
     getMenu(cardToken = null) {
-        return this.execute('get', "public/menu.json?records=1000", {}, {
-            'X-Card-Token' : cardToken
-        });
+        return this.execute('get', "public/menu.json?records=1000", {}, signedHeaders({ card: cardToken }));
     }
 
     order(data, cardToken = null) {
-        return this.execute('post', 'public/order.json', data,
-        {
-            'X-Card-Token' : cardToken
-        });
+        return this.execute('post', 'public/order.json', data, signedHeaders({ card: cardToken }));
     }
 
 }
